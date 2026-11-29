@@ -1,9 +1,9 @@
 """Notification response contracts."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class NotificationResponse(BaseModel):
@@ -28,3 +28,13 @@ class NotificationListResponse(BaseModel):
 
 class NotificationMutationResponse(BaseModel):
     updated: bool = True
+
+
+class PushDeviceRegistrationRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=255)
+    platform: Literal["android", "ios"]
+    sound_enabled: bool = True
+
+
+class PushDeviceRemovalRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=255)

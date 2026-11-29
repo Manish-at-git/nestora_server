@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     smtp_password: str | None = None
     smtp_from_email: str | None = None
     smtp_use_tls: bool = True
+    expo_push_access_token: str | None = None
 
     initial_admin_email: str | None = None
     initial_admin_password: str | None = None

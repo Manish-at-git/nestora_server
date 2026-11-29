@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import AccountStatus, RoleCode
 
-
 _DELIVERIES_KEY = "notification_deliveries"
 
 
@@ -184,6 +183,7 @@ async def publish_pending_notifications(session: AsyncSession) -> None:
     if not deliveries:
         return
     from app.core.realtime import manager
+    from app.modules.notifications.push import send_push_notifications
 
     for account_id, notification in deliveries:
         await manager.send_to_accounts(
@@ -193,6 +193,7 @@ async def publish_pending_notifications(session: AsyncSession) -> None:
                 "notification": jsonable_encoder(notification),
             },
         )
+    await send_push_notifications(session, deliveries)
 
 
 async def _existing_account_ids(
