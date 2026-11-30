@@ -10,6 +10,7 @@ from app.modules.auth.models import Account
 from app.modules.iam.models import Role
 from app.modules.locations.models import City, Region
 from app.modules.staff.models import StaffAttendance, StaffMember
+from app.modules.vendors.models import Vendor
 
 
 class StaffRepository:
@@ -42,6 +43,18 @@ class StaffRepository:
 
     async def city_exists(self, city_id: str) -> bool:
         return bool(await self.session.scalar(select(City.id).where(City.id == city_id)))
+
+    async def vendors(self, association_id: str) -> list[dict]:
+        rows = await self.session.execute(
+            select(Vendor.id, Vendor.name)
+            .join(Association, func.lower(func.trim(Vendor.association_name)) == func.lower(func.trim(Association.name)))
+            .where(Association.id == association_id, Vendor.is_deleted.is_(False))
+            .order_by(Vendor.name)
+        )
+        return [dict(row) for row in rows.mappings().all()]
+
+    async def vendor_belongs_to_association(self, vendor_id: str, association_id: str) -> bool:
+        return any(vendor["id"] == vendor_id for vendor in await self.vendors(association_id))
 
     async def block_belongs_to_association(self, block_id: str, association_id: str) -> bool:
         return bool(await self.session.scalar(
@@ -89,7 +102,7 @@ class StaffRepository:
         if association_ids is not None and not association_ids:
             return []
         query = (
-            "SELECT s.id,s.association_id,a.name association_name,s.staff_code,s.first_name,s.last_name,"
+            "SELECT s.id,s.association_id,a.name association_name,s.vendor_id,s.staff_code,s.first_name,s.last_name,"
             "s.designation,s.contact_number,s.email,s.assignment_type,s.block_id,b.name block_name,s.unit_id,u.unit_number,"
             "s.account_id,s.temp_password,s.address_line_1,s.address_line_2,s.city_id,"
             "city.name city,region.id region_id,region.name state,region.country_id,s.pincode,"

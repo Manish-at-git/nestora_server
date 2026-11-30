@@ -5,6 +5,14 @@ import uuid
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.constants import RoleCode
+
+VISITOR_GATE_MUTE_ROLES = (
+    RoleCode.HOMEOWNER,
+    RoleCode.BOARD_MEMBER,
+    RoleCode.COMMITTEE_MEMBER,
+)
+
 
 class VisitorManagementRepository:
     def __init__(self, session: AsyncSession) -> None:
@@ -29,14 +37,20 @@ class VisitorManagementRepository:
         return list(result.all())
 
     async def account_ids_for_unit(self, unit_id: str) -> list[str]:
+        statement = text(
+            "SELECT ac.account_id FROM accounts ac "
+            "JOIN user_details ud ON ud.user_id=ac.user_id "
+            "JOIN roles r ON r.id=ac.role_id "
+            "LEFT JOIN visitor_gate_notification_preferences pref ON pref.account_id=ac.account_id "
+            "WHERE ud.unit_id=:unit_id AND ud.is_deleted=0 "
+            "AND ac.status='active' "
+            "AND (r.code NOT IN :mute_roles "
+            "OR pref.enabled IS NULL OR pref.enabled=1) "
+            "ORDER BY ac.created_at"
+        ).bindparams(bindparam("mute_roles", expanding=True))
         result = await self.session.scalars(
-            text(
-                "SELECT ac.account_id FROM accounts ac "
-                "JOIN user_details ud ON ud.user_id=ac.user_id "
-                "WHERE ud.unit_id=:unit_id AND ud.is_deleted=0 "
-                "AND ac.status='active' ORDER BY ac.created_at"
-            ),
-            {"unit_id": unit_id},
+            statement,
+            {"unit_id": unit_id, "mute_roles": VISITOR_GATE_MUTE_ROLES},
         )
         return list(result.all())
 

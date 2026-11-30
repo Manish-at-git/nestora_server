@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 
 class ProfileData(BaseModel):
+    visitor_gate_notifications_enabled: bool = True
     user_details: dict[str, Any] = Field(default_factory=dict)
     family_members: list[dict[str, Any]] = Field(default_factory=list)
     unit_homeowners: list[dict[str, Any]] = Field(default_factory=list)
@@ -25,6 +26,10 @@ class ProfileUpdateRequest(BaseModel):
     contact_number: str | None = None
     alt_contact_number: str | None = None
     profile_pic_url: str | None = None
+
+
+class VisitorGateNotificationPreferenceRequest(BaseModel):
+    enabled: bool
 
 
 class FamilyMemberRequest(BaseModel):

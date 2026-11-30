@@ -57,6 +57,10 @@ class StaffService:
         await self.require_association_access(account, association_id, manage=True)
         return await self.repository.blocks(association_id)
 
+    async def vendors(self, association_id: str, account: Account) -> list[dict]:
+        await self.require_association_access(account, association_id, manage=True)
+        return await self.repository.vendors(association_id)
+
     async def units(self, block_id: str, account: Account) -> list[dict]:
         allowed = await self.allowed_association_ids(account, manage=True)
         association_id = await self.repository.block_association_id(block_id)
@@ -69,6 +73,7 @@ class StaffService:
         if not await self.repository.city_exists(payload.city_id):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Selected city was not found")
         await self._validate_assignment(payload)
+        await self._validate_vendor(payload)
         email = normalize_email(str(payload.email))
         if await self.repository.account_email_exists(email):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Email address is already in use")
@@ -78,6 +83,7 @@ class StaffService:
         temporary_password = generate_access_code()
         staff = StaffMember(
             association_id=payload.association_id,
+            vendor_id=payload.vendor_id or None,
             staff_code=await self._unique_code("STF", self.repository.staff_code_exists),
             first_name=payload.first_name.strip(),
             last_name=payload.last_name.strip(),
@@ -119,6 +125,7 @@ class StaffService:
         if not await self.repository.city_exists(payload.city_id):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Selected city was not found")
         await self._validate_assignment(payload)
+        await self._validate_vendor(payload)
         email = normalize_email(str(payload.email))
         if await self.repository.account_email_exists(email, exclude_account_id=staff.get("account_id")):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Email address is already in use")
@@ -142,6 +149,7 @@ class StaffService:
             staff_id,
             {
                 "association_id": payload.association_id,
+                "vendor_id": payload.vendor_id or None,
                 "first_name": payload.first_name.strip(),
                 "last_name": payload.last_name.strip(),
                 "designation": payload.designation.strip(),
@@ -164,6 +172,10 @@ class StaffService:
             },
         )
         return temporary_password
+
+    async def _validate_vendor(self, payload: StaffCreateRequest | StaffUpdateRequest) -> None:
+        if payload.vendor_id and not await self.repository.vendor_belongs_to_association(payload.vendor_id, payload.association_id):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Selected vendor does not belong to the association")
 
     async def _validate_assignment(self, payload: StaffCreateRequest | StaffUpdateRequest) -> None:
         if payload.assignment_type != "unit":

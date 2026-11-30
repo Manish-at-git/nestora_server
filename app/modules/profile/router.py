@@ -3,13 +3,20 @@
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import AuthContext, get_db_session, get_auth_context, require_csrf
+from app.core.dependencies import AuthContext, get_auth_context, get_db_session, require_csrf
 from app.core.responses import ApiResponse, success_response
 from app.db.unit_of_work import UnitOfWork
 from app.modules.profile.repository import ProfileRepository
 from app.modules.profile.schemas import (
-    EducationRequest, ExperienceRequest, FamilyMemberRequest, PetRequest, ProfileData,
-    ProfileMutationResponse, ProfileUpdateRequest, VehicleRequest,
+    EducationRequest,
+    ExperienceRequest,
+    FamilyMemberRequest,
+    PetRequest,
+    ProfileData,
+    ProfileMutationResponse,
+    ProfileUpdateRequest,
+    VehicleRequest,
+    VisitorGateNotificationPreferenceRequest,
 )
 from app.modules.profile.service import ProfileService
 
@@ -30,6 +37,17 @@ async def update_user_details(payload: ProfileUpdateRequest, _: AuthContext = De
     async with UnitOfWork(service.repository.session):
         await service.update_details(context.account, payload)
     return success_response(ProfileMutationResponse(), "Profile details updated successfully")
+
+
+@router.put("/visitor-gate-notifications", response_model=ApiResponse[ProfileMutationResponse])
+async def update_visitor_gate_notifications(
+    payload: VisitorGateNotificationPreferenceRequest,
+    context: AuthContext = Depends(require_csrf),
+    service: ProfileService = Depends(get_service),
+) -> dict:
+    async with UnitOfWork(service.repository.session):
+        await service.update_visitor_gate_notifications(context.account, payload.enabled)
+    return success_response(ProfileMutationResponse(), "Visitor gate notification preference updated")
 
 
 @router.post("/family-members", response_model=ApiResponse[ProfileMutationResponse], status_code=status.HTTP_201_CREATED)

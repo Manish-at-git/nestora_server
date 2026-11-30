@@ -16,6 +16,7 @@ class StaffDetailsRequest(BaseModel):
     """Shared required profile fields for staff creation and editing."""
 
     association_id: str = Field(min_length=1, max_length=36)
+    vendor_id: str | None = Field(default=None, max_length=36)
     first_name: str = Field(min_length=1, max_length=100)
     last_name: str = Field(min_length=1, max_length=100)
     designation: str = Field(min_length=1, max_length=100)
@@ -122,6 +123,7 @@ class StaffMemberResponse(BaseModel):
     id: str
     association_id: str
     association_name: str
+    vendor_id: str | None = None
     staff_code: str
     first_name: str
     last_name: str

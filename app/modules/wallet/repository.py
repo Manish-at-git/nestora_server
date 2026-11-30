@@ -21,13 +21,19 @@ class WalletRepository:
         row = (await self.session.execute(text(query), {"account_id": account_id})).mappings().first()
         return dict(row) if row else None
 
-    async def transactions(self, wallet_id: str) -> list[dict]:
+    async def transactions(self, wallet_id: str, limit: int | None = None, offset: int = 0) -> list[dict]:
+        query = (
+            "SELECT id, type, amount, status, description, created_at FROM wallet_transactions "
+            "WHERE wallet_id = :wallet_id AND COALESCE(is_deleted, 0) = 0 "
+            "ORDER BY created_at DESC, id DESC"
+        )
+        params: dict[str, object] = {"wallet_id": wallet_id}
+        if limit is not None:
+            query += " LIMIT :limit OFFSET :offset"
+            params.update({"limit": limit, "offset": offset})
         result = await self.session.execute(
-            text(
-                "SELECT id, type, amount, status, description, created_at FROM wallet_transactions "
-                "WHERE wallet_id = :wallet_id AND COALESCE(is_deleted, 0) = 0 ORDER BY created_at DESC"
-            ),
-            {"wallet_id": wallet_id},
+            text(query),
+            params,
         )
         return [dict(row) for row in result.mappings().all()]
 

@@ -70,6 +70,14 @@ async def admin_review(violation_id: str, payload: ViolationAdminReviewRequest, 
     return success_response({"updated": True}, "Violation review saved.")
 
 
+@router.patch("/{violation_id}/waive-after-discussion", response_model=ApiResponse[dict])
+async def waive_after_discussion(violation_id: str, context: AuthContext = Depends(require_csrf), session: AsyncSession = Depends(get_db_session)) -> dict:
+    async with UnitOfWork(session):
+        await ViolationService(session).waive_after_discussion(violation_id, context.account)
+    await publish_pending_notifications(session)
+    return success_response({"updated": True}, "Violation fine waived off.")
+
+
 @router.patch("/{violation_id}/board-decision", response_model=ApiResponse[dict])
 async def board_decision(violation_id: str, payload: ViolationBoardDecisionRequest, context: AuthContext = Depends(require_csrf), session: AsyncSession = Depends(get_db_session)) -> dict:
     async with UnitOfWork(session):

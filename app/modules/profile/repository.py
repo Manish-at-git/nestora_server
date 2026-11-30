@@ -1,8 +1,8 @@
 """Profile data access; SQL is kept here so routes contain no persistence logic."""
 
+import uuid
 from datetime import date, datetime
 from typing import Any
-import uuid
 
 from fastapi import HTTPException, status
 from sqlalchemy import text
@@ -81,7 +81,31 @@ class ProfileRepository:
         if association:
             details.setdefault("association_name", association.get("association_name"))
             details.setdefault("association_id", association.get("association_id"))
-        return {"user_details": details, "family_members": family, "unit_homeowners": homeowners, "vehicles": vehicles, "pets": pets, "education": education, "experience": experience, "association_name": association.get("association_name") if association else None, "association_id": association.get("association_id") if association else None}
+        visitor_gate_enabled = await self.session.scalar(
+            text("SELECT enabled FROM visitor_gate_notification_preferences WHERE account_id = :account_id"),
+            {"account_id": account.id},
+        )
+        return {
+            "user_details": details,
+            "family_members": family,
+            "unit_homeowners": homeowners,
+            "vehicles": vehicles,
+            "pets": pets,
+            "education": education,
+            "experience": experience,
+            "association_name": association.get("association_name") if association else None,
+            "association_id": association.get("association_id") if association else None,
+            "visitor_gate_notifications_enabled": visitor_gate_enabled is None or bool(visitor_gate_enabled),
+        }
+
+    async def update_visitor_gate_notifications(self, account_id: str, enabled: bool) -> None:
+        await self.session.execute(
+            text(
+                "INSERT INTO visitor_gate_notification_preferences (account_id, enabled) "
+                "VALUES (:account_id, :enabled) ON DUPLICATE KEY UPDATE enabled = :enabled"
+            ),
+            {"account_id": account_id, "enabled": enabled},
+        )
 
     async def update_details(self, account: Account, values: dict[str, Any]) -> None:
         target, key = ("user_details", "user_id") if account.user_id else ("employees", "employee_id")

@@ -2,6 +2,7 @@
 
 from fastapi import HTTPException, status
 
+from app.core.constants import RoleCode
 from app.modules.auth.models import Account
 from app.modules.profile.repository import ProfileRepository
 
@@ -17,6 +18,13 @@ class ProfileService:
         if not account.user_id and not account.employee_id:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Profile updates are not available for this account.")
         await self.repository.update_details(account, payload.model_dump(exclude_unset=True))
+
+    async def update_visitor_gate_notifications(self, account: Account, enabled: bool) -> None:
+        if account.role.code not in {
+            RoleCode.HOMEOWNER, RoleCode.BOARD_MEMBER, RoleCode.COMMITTEE_MEMBER,
+        }:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Visitor gate notification settings are unavailable for this role")
+        await self.repository.update_visitor_gate_notifications(account.id, enabled)
 
     async def family_member(self, account: Account, payload) -> str:
         if not account.user_id:

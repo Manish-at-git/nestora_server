@@ -18,6 +18,7 @@ class StaffMember(Base):
     association_id: Mapped[str] = mapped_column(
         CHAR(36), ForeignKey("associations.id", ondelete="RESTRICT"), index=True, nullable=False
     )
+    vendor_id: Mapped[str | None] = mapped_column(CHAR(36), nullable=True, index=True)
     staff_code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     first_name: Mapped[str] = mapped_column(String(100), nullable=False)
     last_name: Mapped[str] = mapped_column(String(100), nullable=False)

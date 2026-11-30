@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import AuthContext, get_auth_context, require_csrf
@@ -22,8 +22,8 @@ async def get_wallet(context: AuthContext = Depends(get_auth_context), session: 
 
 
 @router.get("/wallet/transactions", response_model=ApiResponse[list[WalletTransactionResponse]])
-async def get_transactions(context: AuthContext = Depends(get_auth_context), session: AsyncSession = Depends(get_db_session)):
-    rows = await WalletService(session).list_transactions(context.account)
+async def get_transactions(limit: int | None = Query(default=None, ge=1, le=100), offset: int = Query(default=0, ge=0), context: AuthContext = Depends(get_auth_context), session: AsyncSession = Depends(get_db_session)):
+    rows = await WalletService(session).list_transactions(context.account, limit, offset)
     return success_response([WalletTransactionResponse(**row) for row in rows])
 
 

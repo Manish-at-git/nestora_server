@@ -130,6 +130,15 @@ async def staff_blocks(
     return success_response(await StaffService(session).blocks(association_id, context.account))
 
 
+@router.get("/lookups/associations/{association_id}/vendors", response_model=ApiResponse[list[StaffBlockResponse]], dependencies=[MANAGERS])
+async def staff_vendors(
+    association_id: str,
+    context: AuthContext = Depends(get_auth_context),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    return success_response(await StaffService(session).vendors(association_id, context.account))
+
+
 @router.get("/lookups/blocks/{block_id}/units", response_model=ApiResponse[list[StaffUnitResponse]], dependencies=[MANAGERS])
 async def staff_units(
     block_id: str,

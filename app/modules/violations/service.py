@@ -154,6 +154,35 @@ class ViolationService:
         else:
             await self.repository.notify(violation.reporter_account_id, violation, f"Violation {violation.display_id} updated", f"Your report was {payload.outcome.value.lower()}.")
 
+    async def waive_after_discussion(self, violation_id: str, account: Account) -> None:
+        """Remove a Board-approved fine while the resident's discussion is unresolved."""
+        self._require_admin(account)
+        violation = await self._authorized_violation(violation_id, account, allow_admin_read=True)
+        if (
+            violation.status != ViolationStatus.APPROVED
+            or violation.action != ViolationAction.FINE
+            or violation.violator_response != "Discuss with Board"
+            or violation.fine_applied
+        ):
+            raise HTTPException(status.HTTP_409_CONFLICT, ViolationMessage.INVALID_STATUS)
+
+        violation.action = ViolationAction.WAIVE_OFF
+        violation.fine_amount = None
+        await self.repository.session.flush()
+        title = f"Violation {violation.display_id} waived off"
+        message = "The fine was waived off after Board discussion. No payment or further response is required."
+        violator_account_id = await self.repository.active_account_id_for_user(violation.violator_user_id)
+        recipients = {
+            account_id
+            for account_id in {
+                violation.reporter_account_id,
+                violator_account_id,
+                *await self.repository.board_account_ids(violation.association_id),
+            }
+            if account_id
+        }
+        await self.repository.notify_many(list(recipients), violation, title, message, account.id)
+
     async def fine_default(self, violation_id: str, account: Account) -> dict:
         """Read the configured violation fine for an admin-authorized record."""
         self._require_admin(account)
@@ -249,7 +278,7 @@ class ViolationService:
 
     async def send_message(self, violation_id: str, payload: ViolationMessageRequest, account: Account) -> ViolationMessageEvent:
         violation = await self._authorized_violation(violation_id, account, allow_admin_read=False, require_message_participant=True)
-        if violation.violator_response != "Discuss with Board":
+        if violation.violator_response != "Discuss with Board" or violation.action != ViolationAction.FINE:
             raise HTTPException(status.HTTP_409_CONFLICT, ViolationMessage.DISCUSSION_CLOSED)
         message = ViolationThreadMessage(id=str(uuid.uuid4()), violation_id=violation.id, sender_account_id=account.id, body=payload.body, attachment_url=payload.attachment_url)
         self.repository.add_message(message)

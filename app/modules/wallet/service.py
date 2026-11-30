@@ -44,9 +44,9 @@ class WalletService:
         wallet = await self._wallet(account)
         return {"id": wallet["id"], "balance": wallet["balance"], "reward_points": wallet["reward_points"] or 0, "has_pin": bool(wallet["security_pin"])}
 
-    async def list_transactions(self, account: Account) -> list[dict]:
+    async def list_transactions(self, account: Account, limit: int | None = None, offset: int = 0) -> list[dict]:
         wallet = await self._wallet(account)
-        return await self.repository.transactions(wallet["id"])
+        return await self.repository.transactions(wallet["id"], limit, offset)
 
     async def setup_pin(self, account: Account, payload: PinRequest) -> dict:
         wallet = await self._wallet(account, True)
