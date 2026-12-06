@@ -1,22 +1,23 @@
 """Contract checks for visitor and delivery management APIs."""
 
 from datetime import date, datetime, time, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.core.constants import FeatureCode, RoleCode
+from app.modules.profile.service import ProfileService
 from app.modules.visitor_management.constants import RESIDENT_VISITOR_ROLES
-from app.seed import (
-    RESIDENT_VISITOR_PERMISSION_MATRIX,
-    SECURITY_VISITOR_PERMISSION_MATRIX,
-)
 from app.modules.visitor_management.schemas import (
     CheckInRequest,
     PreApprovedVisitorRequest,
     VisitorRequest,
 )
 from app.modules.visitor_management.service import _effective_pass_status, _scheduled_datetime
+from app.seed import RESIDENT_VISITOR_PERMISSION_MATRIX, SECURITY_VISITOR_PERMISSION_MATRIX
 
 
 def test_preapproved_visitor_request_contract() -> None:
@@ -134,3 +135,26 @@ def test_visitor_routes_are_registered(monkeypatch) -> None:
     assert "/api/security/visitor/requests/history" in paths
     assert "/api/security/visitor/{visit_id}/check-in" in paths
     assert "/api/security/visitor/{visit_id}/check-out" in paths
+    assert "/api/profile/visitor-gate-notifications" in paths
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role_code", [
+    RoleCode.HOMEOWNER, RoleCode.BOARD_MEMBER, RoleCode.COMMITTEE_MEMBER,
+])
+async def test_resident_can_update_own_visitor_gate_preference(role_code: RoleCode) -> None:
+    repository = SimpleNamespace(update_visitor_gate_notifications=AsyncMock())
+    account = SimpleNamespace(id="account-1", role=SimpleNamespace(code=role_code))
+    await ProfileService(repository).update_visitor_gate_notifications(account, False)
+    repository.update_visitor_gate_notifications.assert_awaited_once_with("account-1", False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role_code", [RoleCode.TENANT, RoleCode.SECURITY, RoleCode.ADMIN])
+async def test_other_roles_cannot_update_visitor_gate_preference(role_code: RoleCode) -> None:
+    repository = SimpleNamespace(update_visitor_gate_notifications=AsyncMock())
+    account = SimpleNamespace(id="account-1", role=SimpleNamespace(code=role_code))
+    with pytest.raises(HTTPException) as error:
+        await ProfileService(repository).update_visitor_gate_notifications(account, False)
+    assert error.value.status_code == 403
+    repository.update_visitor_gate_notifications.assert_not_awaited()

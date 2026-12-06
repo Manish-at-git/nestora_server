@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "317553168401",
+    "project_id": "nestora-7a663",
+    "storage_bucket": "nestora-7a663.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:317553168401:android:eb21f3e9c998535a5c61b0",
+        "android_client_info": {
+          "package_name": "com.nestoraqa.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDwoeryRk0YRoHu0fhFGvAm-imjsOycQzY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

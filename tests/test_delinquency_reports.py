@@ -20,7 +20,6 @@ from app.modules.delinquency_reports.router import (
     VIEWER_ROLE_CODES,
     build_export_workbook,
     build_import_template_workbook,
-    delinquency_report_template,
     parse_import_workbook,
 )
 from app.modules.delinquency_reports.schemas import (
@@ -204,18 +203,35 @@ def test_authorization_role_sets_match_feature_contract() -> None:
     }
 
 
-@pytest.mark.asyncio
-async def test_template_contains_required_import_fields() -> None:
-    response = await delinquency_report_template()
-    assert response.headers["content-disposition"] == (
-        'attachment; filename="delinquency_report_import_template.xlsx"'
+def test_template_contains_required_import_fields() -> None:
+    workbook = build_import_template_workbook(
+        [{"name": "Member One", "unit_number": "A-101", "block": "A"}]
     )
-    workbook = build_import_template_workbook()
     sheet = workbook["Delinquency Report"]
 
     assert "Maintenance" in sheet["A3"].value
     assert "Charge Category" in sheet["D4"].value
     assert str(sheet.data_validations.dataValidation[0].sqref) == "D5:D1004"
+    assert workbook["Allowed Values"]["D2"].value == "Member One"
+
+
+@pytest.mark.asyncio
+async def test_import_rejects_member_from_a_different_block_and_unit() -> None:
+    serialized = await DelinquencyReportService(AsyncMock()).serialize(report())
+    workbook = build_export_workbook(serialized)
+    workbook.active["C8"] = "B-506"
+    workbook.active["D8"] = "B"
+
+    with pytest.raises(
+        ValueError,
+        match='Row 8: Block "B" does not exist in the selected association',
+    ):
+        parse_import_workbook(
+            workbook,
+            "association-1",
+            "01 Apr 2027 - 31 Mar 2028",
+            [{"name": "Member One", "unit_number": "A-101", "block": "A"}],
+        )
 
 
 @pytest.mark.asyncio

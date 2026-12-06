@@ -280,6 +280,45 @@ def test_authorization_role_sets_match_the_feature_contract() -> None:
         RoleCode.ADMIN,
         RoleCode.ACCOUNTANT,
     }
+
+
+@pytest.mark.asyncio
+async def test_import_rejects_member_from_a_different_block_and_unit() -> None:
+    report = PrepaidReport(
+        id="report-1",
+        association_id="association-1",
+        fiscal_period="01 Apr 2026 - 31 Mar 2027",
+        association=Association(id="association-1", name="Test Association"),
+        rows=[
+            PrepaidReportRow(
+                id="row-1",
+                prepaid_report_id="report-1",
+                member_name="Member One",
+                unit_number="A-101",
+                block="A",
+                category="Maintenance",
+                prepaid_amount=Decimal("100.00"),
+                used_amount=Decimal("25.00"),
+                expiry_date=date(2027, 3, 31),
+                sort_order=0,
+            )
+        ],
+    )
+    response = await PrepaidReportService(AsyncMock()).serialize(report)
+    workbook = build_export_workbook(response)
+    workbook.active["C8"] = "B-506"
+    workbook.active["D8"] = "B"
+
+    with pytest.raises(
+        ValueError,
+        match='Row 8: Block "B" does not exist in the selected association',
+    ):
+        parse_import_workbook(
+            workbook,
+            "association-1",
+            "01 Apr 2027 - 31 Mar 2028",
+            [{"name": "Member One", "unit_number": "A-101", "block": "A"}],
+        )
     assert set(VIEWER_ROLE_CODES) == {
         *MANAGER_ROLE_CODES,
         RoleCode.HOMEOWNER,

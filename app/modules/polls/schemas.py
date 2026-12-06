@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.responses import ApiResponse
 
@@ -34,6 +34,12 @@ class PollCreateRequest(BaseModel):
         if not value:
             raise ValueError("Question cannot be blank")
         return value
+
+    @model_validator(mode="after")
+    def validate_multiple_choice(self) -> "PollCreateRequest":
+        if self.is_multiple_choice and len(self.options) < 3:
+            raise ValueError("Multiple-choice voting requires at least 3 options.")
+        return self
 
 
 class PollVoteRequest(BaseModel):

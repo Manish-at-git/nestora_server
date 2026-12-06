@@ -21,7 +21,7 @@ class DocumentRequest(BaseModel):
     allow_download: bool = True
     issue_date: date | None = None
     expiry_date: date | None = None
-    reminder_before_expiry_days: int | None = None
+    reminder_date: date | None = None
     status: str = "Active"
     keywords: str | None = None
     remarks: str | None = None
@@ -38,7 +38,7 @@ class DocumentUpdateRequest(BaseModel):
     allow_download: bool = True
     issue_date: date | None = None
     expiry_date: date | None = None
-    reminder_before_expiry_days: int | None = None
+    reminder_date: date | None = None
     status: str = "Active"
     keywords: str | None = None
     remarks: str | None = None
@@ -64,7 +64,7 @@ class DocumentResponse(BaseModel):
     allow_download: bool | None = True
     issue_date: date | None = None
     expiry_date: date | None = None
-    reminder_before_expiry_days: int | None = None
+    reminder_date: date | None = None
     status: str | None = None
     keywords: str | None = None
     remarks: str | None = None
@@ -81,6 +81,7 @@ class UnitDocumentRequest(BaseModel):
     file_name: str | None = None
     file_type: str | None = None
     file_size_kb: int | None = None
+    reminder_date: date | None = None
     is_visible_to_board: bool = False
 
 
@@ -92,6 +93,7 @@ class UnitDocumentUpdateRequest(BaseModel):
     file_name: str | None = None
     file_type: str | None = None
     file_size_kb: int | None = None
+    reminder_date: date | None = None
     is_visible_to_board: bool | None = None
 
 
@@ -110,6 +112,7 @@ class UnitDocumentResponse(BaseModel):
     file_name: str | None = None
     file_type: str | None = None
     file_size_kb: int | None = None
+    reminder_date: date | None = None
     is_visible_to_board: bool = False
     created_at: datetime | None = None
 

@@ -98,6 +98,11 @@ async def send_push_notifications(
             tickets = result.get("data", [])
             for (_, token_hash), ticket in zip(batch, tickets, strict=False):
                 details = ticket.get("details") or {}
+                if ticket.get("status") == "error":
+                    logger.warning(
+                        "Expo rejected push ticket: %s",
+                        details.get("error", "unknown"),
+                    )
                 if (
                     ticket.get("status") == "error"
                     and details.get("error") == "DeviceNotRegistered"

@@ -215,6 +215,24 @@ def test_authorization_role_sets_match_the_feature_contract() -> None:
         RoleCode.ADMIN,
         RoleCode.ACCOUNTANT,
     }
+
+
+@pytest.mark.asyncio
+async def test_import_rejects_vendor_not_mapped_to_the_association() -> None:
+    response = await VendorAgingReportService(AsyncMock()).serialize(report())
+    workbook = build_export_workbook(response)
+    workbook.active["B8"] = "Unknown Vendor"
+
+    with pytest.raises(
+        ValueError,
+        match='Row 8: Vendor "Unknown Vendor" does not exist or is not active and mapped',
+    ):
+        parse_import_workbook(
+            workbook,
+            "association-1",
+            "01 Apr 2027 - 31 Mar 2028",
+            [SimpleNamespace(name="Vendor One")],
+        )
     assert set(VIEWER_ROLE_CODES) == {
         *MANAGER_ROLE_CODES,
         RoleCode.HOMEOWNER,

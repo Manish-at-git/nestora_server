@@ -11,6 +11,12 @@ def test_poll_requires_two_options() -> None:
         PollCreateRequest(question="Choose", options=[{"text": "Only one"}])
 
 
+def test_multiple_choice_requires_three_options() -> None:
+    with pytest.raises(ValidationError):
+        PollCreateRequest(question="Choose", is_multiple_choice=True, options=[{"text": "Yes"}, {"text": "No"}])
+    assert PollCreateRequest(question="Choose", is_multiple_choice=True, options=[{"text": "Yes"}, {"text": "No"}, {"text": "Maybe"}]).is_multiple_choice
+
+
 def test_poll_comment_cannot_be_blank() -> None:
     with pytest.raises(ValidationError):
         PollCommentRequest(comment="  ")

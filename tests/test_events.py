@@ -1,9 +1,12 @@
 """Contract checks for the modular Events API."""
 
+from datetime import datetime, timedelta
+
 import pytest
 from pydantic import ValidationError
 
 from app.modules.events.schemas import EventCommentRequest, EventCreateRequest, RSVPRequest
+from app.modules.events.service import EventService
 
 
 def test_event_dates_are_validated() -> None:
@@ -40,3 +43,12 @@ def test_event_routes_are_registered(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_rsvp_status_contract() -> None:
     assert RSVPRequest(status="going").status.value == "going"
+
+
+def test_event_is_completed_only_after_its_end_time() -> None:
+    now = datetime(2026, 11, 16, 12, 0, 0)
+
+    assert EventService.is_completed(now - timedelta(minutes=1), now) is True
+    assert EventService.is_completed(now, now) is True
+    assert EventService.is_completed(now + timedelta(minutes=1), now) is False
+    assert EventService.is_completed(None, now) is False

@@ -8,6 +8,7 @@ from app.modules.subscriptions.trial import (
     calculate_effective_subscription_status,
     calculate_subscription_expiry,
     calculate_trial_info,
+    resolve_subscription_end,
 )
 
 
@@ -76,6 +77,22 @@ def test_subscription_expiry_uses_end_date_not_renewal_date() -> None:
     assert result.days_left == 25
     assert result.display == "25 days left"
     assert result.is_expired is False
+
+
+def test_plan_duration_overrides_an_obsolete_association_end_date() -> None:
+    assert resolve_subscription_end(
+        subscription_start=date(2026, 11, 17),
+        plan_trial_days=365,
+        configured_end=date(2026, 11, 20),
+    ) == date(2027, 11, 17)
+
+
+def test_configured_end_date_is_preserved_when_the_plan_has_no_duration() -> None:
+    assert resolve_subscription_end(
+        subscription_start=date(2026, 11, 17),
+        plan_trial_days=0,
+        configured_end=date(2026, 11, 20),
+    ) == date(2026, 11, 20)
 
 
 def test_effective_subscription_status_prioritizes_inactive_then_end_date() -> None:
