@@ -12,15 +12,18 @@ from app.modules.auth.models import Account
 from app.modules.notifications.service import notify_accounts
 from app.modules.visitor_management import messages
 from app.modules.visitor_management.constants import (
+    DELIVERY_APPROVAL_ACTION_URL,
     RESIDENT_VISITOR_ROLES,
     SECURITY_VISITOR_ROLES,
     VISITOR_APPROVAL_ACTION_URL,
     VISITOR_ADMIN_ROLES,
+    DeliveryStatus,
     VisitorPassStatus,
     VisitorVisitStatus,
 )
 from app.modules.visitor_management.repository import VisitorManagementRepository
 from app.modules.visitor_management.schemas import (
+    DeliveryCheckInRequest,
     DeliveryRequest,
     PreApprovedVisitorRequest,
     VisitorRequest,
@@ -351,11 +354,110 @@ class VisitorManagementService:
 
     async def create_delivery(self, payload: DeliveryRequest, account: Account) -> str:
         self.require_security(account)
-        return await self.repository.create_delivery(
-            {**payload.model_dump(), "guard_id": account.id, "resident_id": None}
+        association_ids = await self.security_association_ids(account)
+        if association_ids is not None and not await self.repository.unit_is_in_associations(
+            payload.unit_id, association_ids
+        ):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Resident unit not found")
+        values = payload.model_dump(exclude={"status"})
+        delivery_id = await self.repository.create_delivery(
+            {
+                **values,
+                "handling_preference": payload.status,
+                "guard_id": account.id,
+                "resident_id": None,
+            }
+        )
+        recipients = await self.repository.delivery_recipients_for_unit(payload.unit_id)
+        await notify_accounts(
+            self.repository.session,
+            recipients,
+            "Delivery approval required",
+            f"Your {payload.company_name} delivery is waiting at the gate for approval.",
+            account.id,
+            notification_type="delivery",
+            entity_type="delivery",
+            entity_id=delivery_id,
+            action_url=DELIVERY_APPROVAL_ACTION_URL,
+        )
+        return delivery_id
+
+    async def security_delivery_requests(self, account: Account) -> list[dict]:
+        self.require_security(account)
+        return await self.repository.security_delivery_requests(
+            await self.security_association_ids(account)
+        )
+
+    async def delivery_status(self, delivery_id: str, account: Account) -> dict:
+        self.require_security(account)
+        association_ids = await self.security_association_ids(account)
+        if association_ids is not None and not await self.repository.delivery_is_in_associations(
+            delivery_id,
+            association_ids,
+        ):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, messages.DELIVERY_NOT_FOUND)
+        delivery = await self.repository.get_delivery(delivery_id)
+        if not delivery:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, messages.DELIVERY_NOT_FOUND)
+        return delivery
+
+    async def approve_delivery(
+        self, delivery_id: str, account: Account, approved: bool
+    ) -> None:
+        delivery = await self.repository.get_delivery(delivery_id, DeliveryStatus.PENDING)
+        if not delivery:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, messages.DELIVERY_NOT_FOUND)
+        role = self.role(account)
+        unit_id = (
+            delivery["unit_id"]
+            if role in {RoleCode.ADMIN, RoleCode.SUPER_ADMIN}
+            else await self.resident_unit(account)
+        )
+        if delivery["unit_id"] != unit_id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, messages.DELIVERY_NOT_FOUND)
+        next_status = DeliveryStatus.APPROVED if approved else DeliveryStatus.DENIED
+        await self.repository.update_delivery(delivery_id, {"status": next_status})
+
+    async def check_in_delivery(
+        self,
+        delivery_id: str,
+        payload: DeliveryCheckInRequest,
+        account: Account,
+    ) -> None:
+        self.require_security(account)
+        association_ids = await self.security_association_ids(account)
+        if association_ids is not None and not await self.repository.delivery_is_in_associations(
+            delivery_id,
+            association_ids,
+        ):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, messages.DELIVERY_NOT_FOUND)
+        delivery = await self.repository.get_delivery(delivery_id, DeliveryStatus.APPROVED)
+        if not delivery:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Delivery request is not approved")
+        target_status = payload.handling_preference or delivery.get(
+            "handling_preference", DeliveryStatus.INSIDE_PREMISES
+        )
+        photo_url = payload.package_photo_url or delivery.get("package_photo_url")
+        if target_status == DeliveryStatus.COLLECTED_AT_GATE and not photo_url:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "A package photo is required for collection at the gate",
+            )
+        if not await self.repository.check_in_delivery(delivery_id, target_status, photo_url):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Delivery request is not approved")
+
+    async def security_delivery_request_history(self, account: Account) -> list[dict]:
+        self.require_security(account)
+        return await self.repository.delivery_request_history(
+            association_ids=await self.security_association_ids(account)
+        )
+
+    async def resident_delivery_request_history(self, account: Account) -> list[dict]:
+        return await self.repository.delivery_request_history(
+            unit_id=await self.resident_unit(account)
         )
 
     async def complete_delivery(self, delivery_id: str, account: Account) -> None:
         self.require_security(account)
-        if not await self.repository.complete_delivery(delivery_id):
+        if not await self.repository.complete_delivery(delivery_id, await self.security_association_ids(account)):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Delivery not found")

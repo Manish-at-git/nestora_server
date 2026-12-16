@@ -12,6 +12,7 @@ from app.modules.notifications.service import publish_pending_notifications
 from app.modules.visitor_management.constants import RESIDENT_VISITOR_ROLES
 from app.modules.visitor_management.schemas import (
     CheckInRequest,
+    DeliveryCheckInRequest,
     DeliveryRequest,
     MutationResponse,
     PreApprovedVisitorRequest,
@@ -413,15 +414,90 @@ async def create_delivery(
         delivery_id = await VisitorManagementService(session).create_delivery(
             payload, context.account
         )
+    await publish_pending_notifications(session)
+    return success_response(MutationResponse(id=delivery_id, message="Request sent to resident"))
+
+
+@router.get(
+    "/security/deliveries/requests",
+    response_model=ApiResponse[dict],
+    dependencies=[SECURITY_DEP],
+)
+async def security_delivery_requests(
+    context: AuthContext = Depends(get_auth_context),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    return success_response(
+        {
+            "requests": await VisitorManagementService(session).security_delivery_requests(
+                context.account
+            )
+        }
+    )
+
+
+@router.get(
+    "/security/deliveries/status/{delivery_id}",
+    response_model=ApiResponse[dict],
+    dependencies=[SECURITY_DEP],
+)
+async def delivery_status(
+    delivery_id: str,
+    context: AuthContext = Depends(get_auth_context),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    return success_response(
+        await VisitorManagementService(session).delivery_status(delivery_id, context.account)
+    )
+
+
+@router.post(
+    "/security/deliveries/{delivery_id}/check-in",
+    response_model=ApiResponse[MutationResponse],
+)
+async def check_in_delivery(
+    delivery_id: str,
+    payload: DeliveryCheckInRequest,
+    context: AuthContext = Depends(require_csrf),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    async with UnitOfWork(session):
+        await VisitorManagementService(session).check_in_delivery(
+            delivery_id, payload, context.account
+        )
     return success_response(MutationResponse(id=delivery_id))
+
+
+@router.get(
+    "/security/deliveries/requests/history",
+    response_model=ApiResponse[dict],
+    dependencies=[SECURITY_DEP],
+)
+async def security_delivery_request_history(
+    context: AuthContext = Depends(get_auth_context),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    return success_response(
+        {
+            "requests": await VisitorManagementService(session).security_delivery_request_history(
+                context.account
+            )
+        }
+    )
 
 
 @router.get(
     "/security/deliveries/active", response_model=ApiResponse[dict], dependencies=[SECURITY_DEP]
 )
-async def active_deliveries(session: AsyncSession = Depends(get_db_session)) -> dict:
+async def active_deliveries(
+    context: AuthContext = Depends(get_auth_context),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    service = VisitorManagementService(session)
     return success_response(
-        {"deliveries": await VisitorManagementService(session).repository.deliveries(active=True)}
+        {"deliveries": await service.repository.deliveries(
+            active=True, association_ids=await service.security_association_ids(context.account)
+        )}
     )
 
 
@@ -441,9 +517,75 @@ async def complete_delivery(
 @router.get(
     "/security/deliveries/history", response_model=ApiResponse[dict], dependencies=[SECURITY_DEP]
 )
-async def delivery_history(session: AsyncSession = Depends(get_db_session)) -> dict:
+async def delivery_history(
+    context: AuthContext = Depends(get_auth_context),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    service = VisitorManagementService(session)
     return success_response(
-        {"deliveries": await VisitorManagementService(session).repository.deliveries()}
+        {"deliveries": await service.repository.deliveries(
+            history=True, association_ids=await service.security_association_ids(context.account)
+        )}
+    )
+
+
+@router.get(
+    "/resident/deliveries/pending", response_model=ApiResponse[dict], dependencies=[RESIDENT_DEP]
+)
+async def resident_pending_deliveries(
+    context: AuthContext = Depends(get_auth_context),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    service = VisitorManagementService(session)
+    unit_id = await service.resident_unit(context.account)
+    return success_response({"requests": await service.repository.pending_deliveries(unit_id)})
+
+
+@router.post(
+    "/resident/deliveries/{delivery_id}/approve", response_model=ApiResponse[MutationResponse]
+)
+async def approve_delivery(
+    delivery_id: str,
+    context: AuthContext = Depends(require_csrf),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    async with UnitOfWork(session):
+        await VisitorManagementService(session).approve_delivery(
+            delivery_id, context.account, True
+        )
+    return success_response(MutationResponse(id=delivery_id))
+
+
+@router.post(
+    "/resident/deliveries/{delivery_id}/reject", response_model=ApiResponse[MutationResponse]
+)
+async def reject_delivery(
+    delivery_id: str,
+    context: AuthContext = Depends(require_csrf),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    async with UnitOfWork(session):
+        await VisitorManagementService(session).approve_delivery(
+            delivery_id, context.account, False
+        )
+    return success_response(MutationResponse(id=delivery_id))
+
+
+@router.get(
+    "/resident/deliveries/requests/history",
+    response_model=ApiResponse[dict],
+    dependencies=[RESIDENT_DEP],
+)
+async def resident_delivery_request_history(
+    context: AuthContext = Depends(get_auth_context),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    return success_response(
+        {
+            "requests": await VisitorManagementService(session).resident_delivery_request_history(
+                context.account
+            )
+        }
     )
 
 
@@ -456,14 +598,20 @@ async def resident_deliveries(
     return success_response(
         {
             "deliveries": await service.repository.deliveries(
-                await service.resident_unit(context.account)
+                await service.resident_unit(context.account), history=True
             )
         }
     )
 
 
 @router.get("/security/vehicles", response_model=ApiResponse[dict], dependencies=[SECURITY_DEP])
-async def vehicles(session: AsyncSession = Depends(get_db_session)) -> dict:
+async def vehicles(
+    context: AuthContext = Depends(get_auth_context),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    service = VisitorManagementService(session)
     return success_response(
-        {"vehicles": await VisitorManagementService(session).repository.vehicles()}
+        {"vehicles": await service.repository.vehicles(
+            await service.security_association_ids(context.account)
+        )}
     )

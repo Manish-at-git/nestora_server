@@ -110,10 +110,13 @@ class Delivery(Base):
     delivery_person_name: Mapped[str | None] = mapped_column(String(150))
     mobile: Mapped[str | None] = mapped_column(String(30))
     status: Mapped[str] = mapped_column(String(30), nullable=False)
+    handling_preference: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="Inside Premises", server_default="Inside Premises"
+    )
     gate: Mapped[str | None] = mapped_column(String(50))
     guard_id: Mapped[str | None] = mapped_column(CHAR(36))
     package_photo_url: Mapped[str | None] = mapped_column(String(255))
-    check_in: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    check_in: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     check_out: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     is_deleted: Mapped[bool] = mapped_column(

@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.jobs.vehicle_document_reminders import send_due_vehicle_document_reminders
+from app.jobs.unit_document_reminders import send_due_unit_document_reminders
 
 
 INDIA_TIMEZONE = ZoneInfo("Asia/Kolkata")
@@ -23,4 +24,5 @@ async def run_daily_jobs(session: AsyncSession, *, run_date: date | None = None)
         session,
         reminder_date=target_date,
     )
-    return {"vehicle_document_reminders": vehicle_reminders}
+    unit_reminders = await send_due_unit_document_reminders(session, reminder_date=target_date)
+    return {"vehicle_document_reminders": vehicle_reminders, "unit_document_reminders": unit_reminders}

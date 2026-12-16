@@ -53,6 +53,16 @@ class StaffService:
     async def history(self, account: Account) -> list[dict]:
         return await self.repository.attendance_history(await self.allowed_association_ids(account))
 
+    async def active_inside(self, account: Account) -> list[dict]:
+        return await self.repository.attendance_history(
+            await self.allowed_association_ids(account), active_only=True
+        )
+
+    async def available_for_check_in(self, account: Account) -> list[dict]:
+        return await self.repository.available_staff_for_attendance(
+            await self.allowed_association_ids(account)
+        )
+
     async def blocks(self, association_id: str, account: Account) -> list[dict]:
         await self.require_association_access(account, association_id, manage=True)
         return await self.repository.blocks(association_id)
@@ -201,6 +211,36 @@ class StaffService:
         return "checked_in", await self.repository.create_attendance(
             staff=staff, account_id=account.id, gate=gate, remarks=remarks
         )
+
+    async def record_attendance(
+        self,
+        staff_id: str,
+        action: str,
+        account: Account,
+        *,
+        gate: str | None,
+        remarks: str | None,
+    ) -> dict:
+        allowed = await self.allowed_association_ids(account)
+        staff = await self.repository.get_staff_for_attendance(staff_id, allowed)
+        if staff is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Staff member not found")
+        active = await self.repository.active_attendance(staff_id)
+        if action == "check-in":
+            if not staff["is_active"]:
+                raise HTTPException(status.HTTP_409_CONFLICT, "Inactive staff cannot check in")
+            if active:
+                raise HTTPException(status.HTTP_409_CONFLICT, "Staff member is already checked in")
+            return await self.repository.create_attendance(
+                staff=staff, account_id=account.id, gate=gate, remarks=remarks
+            )
+        if action == "check-out":
+            if not active:
+                raise HTTPException(status.HTTP_409_CONFLICT, "Staff member is not checked in")
+            return await self.repository.close_attendance(
+                attendance=active, staff=staff, account_id=account.id, gate=gate, remarks=remarks
+            )
+        raise ValueError(f"Unsupported attendance action: {action}")
 
     async def record_past_attendance(
         self, payload: StaffPastAttendanceRequest, account: Account

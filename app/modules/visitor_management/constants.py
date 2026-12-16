@@ -14,6 +14,7 @@ RESIDENT_VISITOR_ROLES = (
 SECURITY_VISITOR_ROLES = (RoleCode.SECURITY,)
 
 VISITOR_APPROVAL_ACTION_URL = f"{FeatureRoute.PRE_APPROVED_VISITORS}?tab=approvals"
+DELIVERY_APPROVAL_ACTION_URL = "/deliveries/approvals"
 
 VISITOR_ADMIN_ROLES = (RoleCode.ADMIN, RoleCode.SUPER_ADMIN)
 
@@ -36,3 +37,12 @@ class VisitorVisitStatus(StrEnum):
 class VisitorEntryType(StrEnum):
     PRE_APPROVED = "Pre-Approved"
     WALK_IN = "Walk-In"
+
+
+class DeliveryStatus(StrEnum):
+    PENDING = "Pending"
+    APPROVED = "Approved"
+    DENIED = "Denied"
+    INSIDE_PREMISES = "Inside Premises"
+    COLLECTED_AT_GATE = "Collected at Gate"
+    COMPLETED = "Completed"

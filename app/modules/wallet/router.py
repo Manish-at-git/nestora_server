@@ -8,12 +8,17 @@ from app.db.unit_of_work import UnitOfWork
 from app.modules.wallet.schemas import (
     AddMoneyRequest, CreateOrderRequest, CreateOrderResponse, PayDuesRequest,
     PayDuesUpiRequest, PinRequest, SendMoneyRequest, VerifyPaymentRequest,
-    VerifyPaymentResponse, WalletMutationResponse, WalletResponse,
+    VerifyPaymentResponse, WalletMutationResponse, WalletResponse, MaintenanceUpiDetails,
     WalletTransactionResponse,
 )
 from app.modules.wallet.service import WalletService
 
 router = APIRouter(tags=["Wallet"])
+
+
+@router.get("/wallet/maintenance-upi", response_model=ApiResponse[MaintenanceUpiDetails])
+async def maintenance_upi(context: AuthContext = Depends(get_auth_context), session: AsyncSession = Depends(get_db_session)):
+    return success_response(MaintenanceUpiDetails(**(await WalletService(session).maintenance_upi_details(context.account))))
 
 
 @router.get("/wallet", response_model=ApiResponse[WalletResponse])

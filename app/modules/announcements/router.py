@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import AuthContext, get_auth_context, require_csrf
+from app.core.realtime import manager
 from app.core.responses import ApiResponse, success_response
 from app.db.session import get_db_session
 from app.db.unit_of_work import UnitOfWork
@@ -102,6 +103,7 @@ async def add_announcement_comment(
         comment_id = await AnnouncementService(session).add_comment(
             announcement_id, payload, context.account
         )
+    await manager.broadcast({"type": "comments.changed"})
     return success_response(
         AnnouncementCommentCreateResponse(id=comment_id), AnnouncementMessage.COMMENT_ADDED
     )

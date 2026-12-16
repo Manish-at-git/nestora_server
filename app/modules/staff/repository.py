@@ -172,6 +172,50 @@ class StaffRepository:
         value = row.mappings().first()
         return dict(value) if value else None
 
+    async def get_staff_for_attendance(
+        self, staff_id: str, association_ids: list[str] | None
+    ) -> dict | None:
+        if association_ids is not None and not association_ids:
+            return None
+        query = (
+            "SELECT s.*,a.name association_name FROM staff_members s "
+            "JOIN associations a ON a.id=s.association_id "
+            "WHERE s.id=:staff_id AND s.is_deleted=0 AND a.is_deleted=0"
+        )
+        params: dict = {"staff_id": staff_id}
+        if association_ids is not None:
+            query += " AND s.association_id IN :association_ids"
+            params["association_ids"] = tuple(association_ids)
+        query += " FOR UPDATE"
+        statement = text(query)
+        if association_ids is not None:
+            statement = statement.bindparams(bindparam("association_ids", expanding=True))
+        row = await self.session.execute(statement, params)
+        value = row.mappings().first()
+        return dict(value) if value else None
+
+    async def available_staff_for_attendance(self, association_ids: list[str] | None) -> list[dict]:
+        if association_ids is not None and not association_ids:
+            return []
+        query = (
+            "SELECT s.id,CONCAT(s.first_name,' ',s.last_name) staff_name,s.staff_code,"
+            "s.designation,s.association_id,a.name association_name "
+            "FROM staff_members s JOIN associations a ON a.id=s.association_id "
+            "WHERE s.is_deleted=0 AND s.is_active=1 AND a.is_deleted=0 "
+            "AND NOT EXISTS (SELECT 1 FROM staff_attendance sa WHERE sa.staff_id=s.id "
+            "AND sa.check_out_at IS NULL AND sa.is_deleted=0)"
+        )
+        params: dict = {}
+        if association_ids is not None:
+            query += " AND s.association_id IN :association_ids"
+            params["association_ids"] = tuple(association_ids)
+        query += " ORDER BY a.name,s.first_name,s.last_name"
+        statement = text(query)
+        if association_ids is not None:
+            statement = statement.bindparams(bindparam("association_ids", expanding=True))
+        rows = await self.session.execute(statement, params)
+        return [dict(row) for row in rows.mappings().all()]
+
     async def add_staff(self, staff: StaffMember) -> None:
         self.session.add(staff)
         await self.session.flush()
@@ -284,7 +328,7 @@ class StaffRepository:
             **updated,
         }
 
-    async def attendance_history(self, association_ids: list[str] | None) -> list[dict]:
+    async def attendance_history(self, association_ids: list[str] | None, *, active_only: bool = False) -> list[dict]:
         if association_ids is not None and not association_ids:
             return []
         query = (
@@ -298,7 +342,11 @@ class StaffRepository:
         if association_ids is not None:
             query += " AND sa.association_id IN :association_ids"
             params["association_ids"] = tuple(association_ids)
-        query += " ORDER BY sa.check_in_at DESC LIMIT 200"
+        if active_only:
+            query += " AND sa.check_out_at IS NULL"
+        query += " ORDER BY sa.check_in_at DESC"
+        if not active_only:
+            query += " LIMIT 200"
         statement = text(query)
         if association_ids is not None:
             statement = statement.bindparams(bindparam("association_ids", expanding=True))

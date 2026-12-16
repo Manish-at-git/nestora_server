@@ -76,10 +76,10 @@ class DocumentRepository:
         await self.session.execute(text("""INSERT INTO documents
             (id, association_id, title, document_number, document_type, category, file_name, file_url,
              file_type, file_size_kb, department, related_module, visibility, allow_download, issue_date,
-             expiry_date, reminder_before_expiry_days, status, keywords, remarks, is_deleted)
+             expiry_date, reminder_date, status, keywords, remarks, is_deleted)
             VALUES (:id,:association_id,:title,:document_number,:document_type,:category,:file_name,:file_url,
              :file_type,:file_size_kb,:department,:related_module,:visibility,:allow_download,:issue_date,
-             :expiry_date,:reminder_before_expiry_days,:status,:keywords,:remarks,0)"""), values)
+             :expiry_date,:reminder_date,:status,:keywords,:remarks,0)"""), values)
         return values["id"]
 
     async def update_document(self, document_id: str, values: dict) -> bool:
@@ -88,7 +88,7 @@ class DocumentRepository:
             document_number=:document_number, document_type=:document_type, category=:category,
             department=:department, related_module=:related_module, visibility=:visibility,
             allow_download=:allow_download, issue_date=:issue_date, expiry_date=:expiry_date,
-            reminder_before_expiry_days=:reminder_before_expiry_days, status=:status, keywords=:keywords,
+            reminder_date=:reminder_date, status=:status, keywords=:keywords,
             remarks=:remarks WHERE id=:id AND is_deleted=0"""), values)
         return bool(result.rowcount)
 
@@ -153,14 +153,14 @@ class DocumentRepository:
     async def create_unit_document(self, values: dict) -> str:
         await self.session.execute(text("""INSERT INTO unit_documents
             (id, association_id, unit_id, user_id, name, type, description, file_url, file_name, file_type,
-             file_size_kb, is_visible_to_board, is_deleted) VALUES (:id,:association_id,:unit_id,:user_id,:name,:type,:description,
-             :file_url,:file_name,:file_type,:file_size_kb,:is_visible_to_board,0)"""), values)
+             file_size_kb, reminder_date, is_visible_to_board, is_deleted) VALUES (:id,:association_id,:unit_id,:user_id,:name,:type,:description,
+             :file_url,:file_name,:file_type,:file_size_kb,:reminder_date,:is_visible_to_board,0)"""), values)
         return values["id"]
 
     async def update_unit_document(self, document_id: str, values: dict) -> bool:
         values["id"] = document_id
         result = await self.session.execute(
-            text("UPDATE unit_documents SET name=:name, type=:type, description=:description, file_url=:file_url, file_name=:file_name, file_type=:file_type, file_size_kb=:file_size_kb, is_visible_to_board=:is_visible_to_board WHERE id=:id AND is_deleted=0"),
+            text("UPDATE unit_documents SET name=:name, type=:type, description=:description, file_url=:file_url, file_name=:file_name, file_type=:file_type, file_size_kb=:file_size_kb, reminder_date=:reminder_date, is_visible_to_board=:is_visible_to_board WHERE id=:id AND is_deleted=0"),
             values,
         )
         return bool(result.rowcount)

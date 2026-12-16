@@ -11,6 +11,22 @@ class WalletRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
+    async def maintenance_payees(self, account_id: str) -> list[dict]:
+        result = await self.session.execute(
+            text(
+                "SELECT a.name AS association_name, ba.account_holder_name, ba.upi_id, ba.is_default "
+                "FROM accounts ac JOIN user_details ud ON ud.user_id = ac.user_id AND ud.is_deleted = 0 "
+                "LEFT JOIN units u ON u.id = ud.unit_id "
+                "LEFT JOIN blocks b ON b.id = u.block_id "
+                "JOIN associations a ON a.id = COALESCE(ud.association_id, b.association_id) "
+                "JOIN association_bank_accounts ba ON ba.association_id = a.id "
+                "WHERE ac.account_id = :account_id AND COALESCE(ba.is_deleted, 0) = 0 "
+                "AND ba.status = 'Active' ORDER BY ba.is_default DESC, ba.id"
+            ),
+            {"account_id": account_id},
+        )
+        return [dict(row) for row in result.mappings().all()]
+
     async def wallet(self, account_id: str, for_update: bool = False) -> dict | None:
         query = (
             "SELECT id, balance, reward_points, security_pin FROM wallets "

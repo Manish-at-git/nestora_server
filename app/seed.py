@@ -1001,6 +1001,118 @@ async def _seed_welcome_notification(session: AsyncSession, account_id: str) -> 
     )
 
 
+async def seed_security_gate_features_and_permissions(session: AsyncSession) -> None:
+    """Keep Security's Delivery, Vehicle Search, and Staff Entry menu current."""
+    definitions = (
+        ("delivery", "Delivery", "/deliveries", "Package", None, 12, False, False),
+        ("active_deliveries", "Active Deliveries", "/deliveries/active", "PackageCheck", "delivery", 1, True, True),
+        ("delivery_history", "Delivery History", "/deliveries/history", "History", "delivery", 2, False, False),
+        ("search_verify", "Vehicle Search", "/vehicles/search", "Car", None, 13, False, False),
+        ("staff_entry", "Staff Entry", "/staff/active", "IdCard", None, 14, False, True),
+        ("active_inside", "Active Staff", "/staff/active", "UserCheck", "staff_entry", 1, False, True),
+        ("staff_attendance", "Staff Attendance", "/staff/attendance", "CalendarDays", "staff_entry", 2, False, False),
+    )
+    features: dict[str, Feature] = {}
+    for code, name, route, icon, _parent, order, _create, _update in definitions:
+        feature = await session.scalar(select(Feature).where(Feature.code == code))
+        if feature is None:
+            feature = Feature(id=str(uuid.uuid4()), code=code)
+            session.add(feature)
+        feature.name = name
+        feature.route = route
+        feature.icon = icon
+        feature.order_index = order
+        feature.is_system = True
+        feature.is_active = True
+        feature.is_deleted = False
+        features[code] = feature
+    await session.flush()
+
+    security_role = await session.scalar(select(Role).where(Role.code == RoleCode.SECURITY))
+    if security_role is None:
+        raise RuntimeError("Security role is missing; seed the IAM roles first")
+    for code, _name, _route, _icon, parent, order, can_create, can_update in definitions:
+        feature = features[code]
+        feature.parent_id = features[parent].id if parent else None
+        permission = await session.scalar(select(RoleFeaturePermission).where(
+            RoleFeaturePermission.role_id == security_role.id,
+            RoleFeaturePermission.feature_id == feature.id,
+        ))
+        if permission is None:
+            permission = RoleFeaturePermission(
+                id=str(uuid.uuid4()), role_id=security_role.id, feature_id=feature.id
+            )
+            session.add(permission)
+        permission.can_view = True
+        permission.can_create = can_create
+        permission.can_update = can_update
+        permission.can_delete = False
+        permission.sidebar_order = order
+        permission.is_deleted = False
+
+    legacy_features = list((await session.scalars(select(Feature).where(
+        Feature.code.in_(("new_delivery", "vehicles", "blocked_staff", "today_s_attendance"))
+    ))).all())
+    for feature in legacy_features:
+        permission = await session.scalar(select(RoleFeaturePermission).where(
+            RoleFeaturePermission.role_id == security_role.id,
+            RoleFeaturePermission.feature_id == feature.id,
+        ))
+        if permission is not None:
+            permission.sidebar_order = 0
+            if feature.code == "new_delivery":
+                permission.can_view = False
+                permission.can_create = False
+                permission.can_update = False
+                permission.can_delete = False
+
+    approvals_feature = await session.scalar(select(Feature).where(Feature.code == "delivery_approvals"))
+    if approvals_feature is None:
+        approvals_feature = Feature(id=str(uuid.uuid4()), code="delivery_approvals")
+        session.add(approvals_feature)
+    approvals_feature.name = "Delivery Approvals"
+    approvals_feature.description = "Approve or reject incoming gate deliveries for your unit"
+    approvals_feature.route = "/deliveries/approvals"
+    approvals_feature.icon = "PackageCheck"
+    approvals_feature.parent_id = features["delivery"].id
+    approvals_feature.order_index = 3
+    approvals_feature.is_system = True
+    approvals_feature.is_active = True
+    approvals_feature.is_deleted = False
+    await session.flush()
+
+    resident_roles = list((await session.scalars(select(Role).where(
+        Role.code.in_((
+            RoleCode.HOMEOWNER,
+            RoleCode.TENANT,
+            RoleCode.BOARD_MEMBER,
+            RoleCode.COMMITTEE_MEMBER,
+        ))
+    ))).all())
+    for resident_role in resident_roles:
+        for feature_obj, order, can_update in (
+            (features["delivery"], 12, False),
+            (approvals_feature, 1, True),
+            (features["delivery_history"], 2, False),
+        ):
+            perm = await session.scalar(select(RoleFeaturePermission).where(
+                RoleFeaturePermission.role_id == resident_role.id,
+                RoleFeaturePermission.feature_id == feature_obj.id,
+            ))
+            if perm is None:
+                perm = RoleFeaturePermission(
+                    id=str(uuid.uuid4()), role_id=resident_role.id, feature_id=feature_obj.id
+                )
+                session.add(perm)
+            perm.can_view = True
+            perm.can_create = False
+            perm.can_update = can_update
+            perm.can_delete = False
+            perm.sidebar_order = order
+            perm.is_deleted = False
+    await session.flush()
+
+
 async def seed_auth_data(session: AsyncSession, settings: Settings) -> None:
     """Seed the saved IAM snapshot and a superadmin account in the caller's transaction."""
     snapshot = load_iam_seed_snapshot()
@@ -1017,6 +1129,7 @@ async def seed_auth_data(session: AsyncSession, settings: Settings) -> None:
     await seed_visitor_features_and_permissions(session)
     await seed_staff_feature_and_permissions(session)
     await seed_staff_attendance_report_feature_and_permissions(session)
+    await seed_security_gate_features_and_permissions(session)
     await seed_violations_feature_and_permissions(session)
     await _seed_subscription_plans(session, snapshot.get("subscription_plans", []))
     await _seed_associations(session, snapshot.get("associations", []))

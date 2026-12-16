@@ -6,6 +6,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import RoleCode
+from app.modules.visitor_management.constants import RESIDENT_VISITOR_ROLES
 
 VISITOR_GATE_MUTE_ROLES = (
     RoleCode.HOMEOWNER,
@@ -51,6 +52,20 @@ class VisitorManagementRepository:
         result = await self.session.scalars(
             statement,
             {"unit_id": unit_id, "mute_roles": VISITOR_GATE_MUTE_ROLES},
+        )
+        return list(result.all())
+
+    async def delivery_recipients_for_unit(self, unit_id: str) -> list[str]:
+        """Find active accounts living in the unit, independent of visitor preferences."""
+        result = await self.session.scalars(
+            text(
+                "SELECT DISTINCT ac.account_id FROM accounts ac "
+                "JOIN user_details ud ON ud.user_id=ac.user_id "
+                "JOIN roles r ON r.id=ac.role_id "
+                "WHERE ud.unit_id=:unit_id AND ud.is_deleted=0 AND ac.status='active' "
+                "AND r.code IN :resident_roles"
+            ).bindparams(bindparam("resident_roles", expanding=True)),
+            {"unit_id": unit_id, "resident_roles": RESIDENT_VISITOR_ROLES},
         )
         return list(result.all())
 
@@ -512,32 +527,188 @@ class VisitorManagementRepository:
         delivery_id = str(uuid.uuid4())
         await self.session.execute(
             text(
-                "INSERT INTO deliveries (id,unit_id,resident_id,delivery_type,company_name,delivery_person_name,mobile,status,gate,guard_id,package_photo_url,is_deleted) VALUES (:id,:unit_id,:resident_id,:delivery_type,:company_name,:delivery_person_name,:mobile,:status,:gate,:guard_id,:package_photo_url,0)"
+                "INSERT INTO deliveries "
+                "(id,unit_id,resident_id,delivery_type,company_name,delivery_person_name,mobile,"
+                "status,handling_preference,gate,guard_id,package_photo_url,check_in,check_out,is_deleted) "
+                "VALUES (:id,:unit_id,:resident_id,:delivery_type,:company_name,"
+                ":delivery_person_name,:mobile,'Pending',:handling_preference,:gate,:guard_id,"
+                ":package_photo_url,NULL,NULL,0)"
             ),
             {**values, "id": delivery_id},
         )
         return delivery_id
 
-    async def deliveries(self, unit_id: str | None = None, active: bool = False) -> list[dict]:
-        query = "SELECT d.*,un.unit_number,b.name block_name FROM deliveries d LEFT JOIN units un ON un.id=d.unit_id LEFT JOIN blocks b ON b.id=un.block_id WHERE d.is_deleted=0"
+    async def get_delivery(self, delivery_id: str, status_value: str | None = None) -> dict | None:
+        query = (
+            "SELECT d.*,un.unit_number,b.name block_name FROM deliveries d "
+            "LEFT JOIN units un ON un.id=d.unit_id LEFT JOIN blocks b ON b.id=un.block_id "
+            "WHERE d.id=:id AND d.is_deleted=0"
+        )
+        params: dict = {"id": delivery_id}
+        if status_value:
+            query += " AND d.status=:status"
+            params["status"] = status_value
+        row = await self.session.execute(text(query), params)
+        value = row.mappings().first()
+        return dict(value) if value else None
+
+    async def delivery_is_in_associations(
+        self,
+        delivery_id: str,
+        association_ids: list[str],
+    ) -> bool:
+        if not association_ids:
+            return False
+        statement = text(
+            "SELECT 1 FROM deliveries d JOIN units un ON un.id=d.unit_id "
+            "JOIN blocks b ON b.id=un.block_id WHERE d.id=:delivery_id "
+            "AND d.is_deleted=0 AND b.association_id IN :association_ids LIMIT 1"
+        ).bindparams(bindparam("association_ids", expanding=True))
+        return bool(
+            await self.session.scalar(
+                statement,
+                {"delivery_id": delivery_id, "association_ids": tuple(association_ids)},
+            )
+        )
+
+    async def update_delivery(self, delivery_id: str, values: dict) -> None:
+        fields = ",".join(f"{key}=:{key}" for key in values)
+        await self.session.execute(
+            text(f"UPDATE deliveries SET {fields} WHERE id=:id AND is_deleted=0"),
+            {**values, "id": delivery_id},
+        )
+
+    async def pending_deliveries(self, unit_id: str) -> list[dict]:
+        result = await self.session.execute(
+            text(
+                "SELECT d.id,d.unit_id,d.delivery_type,d.company_name,d.delivery_person_name,"
+                "d.mobile,d.handling_preference,d.gate,d.package_photo_url,d.status,d.created_at,"
+                "un.unit_number,b.name block_name "
+                "FROM deliveries d LEFT JOIN units un ON un.id=d.unit_id "
+                "LEFT JOIN blocks b ON b.id=un.block_id "
+                "WHERE d.unit_id=:unit_id AND d.status='Pending' AND d.is_deleted=0 "
+                "ORDER BY d.created_at DESC"
+            ),
+            {"unit_id": unit_id},
+        )
+        return [dict(row) for row in result.mappings().all()]
+
+    async def security_delivery_requests(self, association_ids: list[str] | None) -> list[dict]:
+        """Return delivery requests that still need a resident decision or gate check-in."""
+        if association_ids is not None and not association_ids:
+            return []
+        query = (
+            "SELECT d.*,un.unit_number,b.name block_name FROM deliveries d "
+            "LEFT JOIN units un ON un.id=d.unit_id LEFT JOIN blocks b ON b.id=un.block_id "
+            "WHERE d.status IN ('Pending','Approved','Denied') AND d.is_deleted=0"
+        )
+        params: dict = {}
+        if association_ids is not None:
+            query += " AND b.association_id IN :association_ids"
+            params["association_ids"] = tuple(association_ids)
+        query += " ORDER BY d.created_at DESC LIMIT 100"
+        statement = text(query)
+        if association_ids is not None:
+            statement = statement.bindparams(bindparam("association_ids", expanding=True))
+        result = await self.session.execute(statement, params)
+        return [dict(row) for row in result.mappings().all()]
+
+    async def delivery_request_history(
+        self,
+        *,
+        unit_id: str | None = None,
+        association_ids: list[str] | None = None,
+    ) -> list[dict]:
+        """Return the complete delivery approval lifecycle visible to a role."""
+        if association_ids is not None and not association_ids:
+            return []
+        query = (
+            "SELECT d.*,un.unit_number,b.name block_name FROM deliveries d "
+            "LEFT JOIN units un ON un.id=d.unit_id LEFT JOIN blocks b ON b.id=un.block_id "
+            "WHERE d.is_deleted=0"
+        )
         params: dict = {}
         if unit_id:
             query += " AND d.unit_id=:unit_id"
             params["unit_id"] = unit_id
-        if active:
-            query += " AND d.status IN ('Inside Premises','Collected at Gate')"
-        else:
-            query += " AND d.status IN ('Completed','Cancelled')" if not unit_id else ""
-        query += " ORDER BY COALESCE(d.check_out,d.check_in) DESC LIMIT 100"
-        result = await self.session.execute(text(query), params)
+        if association_ids is not None:
+            query += " AND b.association_id IN :association_ids"
+            params["association_ids"] = tuple(association_ids)
+        query += " ORDER BY d.created_at DESC LIMIT 100"
+        statement = text(query)
+        if association_ids is not None:
+            statement = statement.bindparams(bindparam("association_ids", expanding=True))
+        result = await self.session.execute(statement, params)
         return [dict(row) for row in result.mappings().all()]
 
-    async def complete_delivery(self, delivery_id: str) -> bool:
+    async def check_in_delivery(
+        self,
+        delivery_id: str,
+        target_status: str,
+        package_photo_url: str | None = None,
+    ) -> bool:
         result = await self.session.execute(
             text(
-                "UPDATE deliveries SET status='Completed',check_out=CURRENT_TIMESTAMP WHERE id=:id AND is_deleted=0"
+                "UPDATE deliveries SET status=:status,check_in=CURRENT_TIMESTAMP,"
+                "check_out=CASE WHEN :status='Collected at Gate' THEN CURRENT_TIMESTAMP ELSE NULL END,"
+                "package_photo_url=COALESCE(:package_photo_url,package_photo_url) "
+                "WHERE id=:id AND status='Approved' AND is_deleted=0"
             ),
-            {"id": delivery_id},
+            {
+                "id": delivery_id,
+                "status": target_status,
+                "package_photo_url": package_photo_url,
+            },
+        )
+        return bool(result.rowcount)
+
+    async def deliveries(
+        self,
+        unit_id: str | None = None,
+        active: bool = False,
+        history: bool = False,
+        association_ids: list[str] | None = None,
+    ) -> list[dict]:
+        if association_ids is not None and not association_ids:
+            return []
+        query = "SELECT d.*,un.unit_number,b.name block_name FROM deliveries d LEFT JOIN units un ON un.id=d.unit_id LEFT JOIN blocks b ON b.id=un.block_id WHERE d.is_deleted=0"
+        params: dict = {}
+        if association_ids is not None:
+            query += " AND b.association_id IN :association_ids"
+            params["association_ids"] = tuple(association_ids)
+        if unit_id:
+            query += " AND d.unit_id=:unit_id"
+            params["unit_id"] = unit_id
+        if active:
+            query += " AND d.status='Inside Premises' AND d.check_out IS NULL"
+        elif history:
+            query += " AND (d.check_out IS NOT NULL OR d.status='Collected at Gate')"
+        query += " ORDER BY COALESCE(d.check_out,d.check_in) DESC LIMIT 100"
+        statement = text(query)
+        if association_ids is not None:
+            statement = statement.bindparams(bindparam("association_ids", expanding=True))
+        result = await self.session.execute(statement, params)
+        return [dict(row) for row in result.mappings().all()]
+
+    async def complete_delivery(self, delivery_id: str, association_ids: list[str] | None = None) -> bool:
+        if association_ids is not None and not association_ids:
+            return False
+        association_clause = (
+            "" if association_ids is None else
+            " AND unit_id IN (SELECT un.id FROM units un JOIN blocks b ON b.id=un.block_id WHERE b.association_id IN :association_ids)"
+        )
+        params: dict = {"id": delivery_id}
+        if association_ids is not None:
+            params["association_ids"] = tuple(association_ids)
+        statement = text(
+            "UPDATE deliveries SET status='Completed',check_out=CURRENT_TIMESTAMP "
+            "WHERE id=:id AND status='Inside Premises' AND check_out IS NULL AND is_deleted=0"
+            + association_clause
+        )
+        if association_ids is not None:
+            statement = statement.bindparams(bindparam("association_ids", expanding=True))
+        result = await self.session.execute(
+            statement, params,
         )
         return bool(result.rowcount)
 
@@ -560,10 +731,23 @@ class VisitorManagementRepository:
         result = await self.session.execute(statement, params)
         return [dict(row) for row in result.mappings().all()]
 
-    async def vehicles(self) -> list[dict]:
-        result = await self.session.execute(
-            text(
-                "SELECT v.id,v.type vehicle_type,v.registration_number,ud.name homeowner_name,un.unit_number,b.name block_name FROM vehicles v JOIN user_details ud ON ud.user_id=v.user_id AND ud.is_deleted=0 LEFT JOIN units un ON un.id=ud.unit_id LEFT JOIN blocks b ON b.id=un.block_id WHERE v.is_deleted=0 ORDER BY un.unit_number,v.registration_number"
-            )
+    async def vehicles(self, association_ids: list[str] | None = None) -> list[dict]:
+        if association_ids is not None and not association_ids:
+            return []
+        query = (
+            "SELECT v.id,v.type vehicle_type,v.registration_number,ud.name homeowner_name,"
+            "un.unit_number,b.name block_name FROM vehicles v "
+            "JOIN user_details ud ON ud.user_id=v.user_id AND ud.is_deleted=0 "
+            "LEFT JOIN units un ON un.id=ud.unit_id LEFT JOIN blocks b ON b.id=un.block_id "
+            "WHERE v.is_deleted=0"
         )
+        params: dict = {}
+        if association_ids is not None:
+            query += " AND b.association_id IN :association_ids"
+            params["association_ids"] = tuple(association_ids)
+        query += " ORDER BY un.unit_number,v.registration_number"
+        statement = text(query)
+        if association_ids is not None:
+            statement = statement.bindparams(bindparam("association_ids", expanding=True))
+        result = await self.session.execute(statement, params)
         return [dict(row) for row in result.mappings().all()]

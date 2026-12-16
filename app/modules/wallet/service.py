@@ -48,6 +48,22 @@ class WalletService:
         wallet = await self._wallet(account)
         return await self.repository.transactions(wallet["id"], limit, offset)
 
+    async def maintenance_upi_details(self, account: Account) -> dict:
+        wallet = await self._wallet(account)
+        assessment = await self.repository.assessment_amount(account.id)
+        amount = assessment.amount if assessment else Decimal("0")
+        if amount <= 0 or await self.repository.dues_paid_this_month(wallet["id"]):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "No maintenance dues are pending.")
+        accounts = await self.repository.maintenance_payees(account.id)
+        defaults = [item for item in accounts if item["is_default"]]
+        selected = defaults[0] if len(defaults) == 1 else accounts[0] if not defaults and len(accounts) == 1 else None
+        if not selected:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "The association must configure one active default bank account for UPI payments.")
+        upi_id = (selected["upi_id"] or "").strip()
+        if not upi_id or "@" not in upi_id or any(character.isspace() for character in upi_id):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "The association's bank account does not have a valid UPI ID. Please contact your association.")
+        return {"amount": amount, "upi_id": upi_id, "payee_name": selected["account_holder_name"] or selected["association_name"]}
+
     async def setup_pin(self, account: Account, payload: PinRequest) -> dict:
         wallet = await self._wallet(account, True)
         await self.repository.set_pin(wallet["id"], payload.pin)

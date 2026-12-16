@@ -165,6 +165,8 @@ class DocumentService:
         if role_code not in UNIT_DOCUMENT_MANAGER_ROLES and not owns:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Forbidden")
         values = payload.model_dump()
+        if "reminder_date" not in payload.model_fields_set:
+            values["reminder_date"] = row["reminder_date"]
         for field in ("file_url", "file_name", "file_type", "file_size_kb"):
             if values[field] is None:
                 values[field] = row[field]

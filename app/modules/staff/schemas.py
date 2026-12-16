@@ -99,6 +99,11 @@ class StaffAttendanceActionRequest(BaseModel):
     remarks: str | None = Field(default=None, max_length=500)
 
 
+class StaffAttendanceDetailsRequest(BaseModel):
+    gate: str | None = Field(default=None, max_length=100)
+    remarks: str | None = Field(default=None, max_length=500)
+
+
 class StaffPastAttendanceRequest(BaseModel):
     staff_id: str = Field(min_length=1, max_length=36)
     check_in_at: datetime
@@ -168,6 +173,15 @@ class StaffAttendanceResponse(BaseModel):
     check_out_at: datetime | None = None
     gate: str | None = None
     remarks: str | None = None
+
+
+class StaffAttendanceCandidateResponse(BaseModel):
+    id: str
+    staff_name: str
+    staff_code: str
+    designation: str
+    association_id: str
+    association_name: str
 
 
 class StaffAttendanceActionResponse(BaseModel):

@@ -48,6 +48,7 @@ class FeatureCode(StrEnum):
     VISITOR_HISTORY = "visitor_history"
     STAFF = "staff"
     STAFF_ENTRY = "staff_entry"
+    STAFF_ATTENDANCE = "staff_attendance"
     STAFF_ATTENDANCE_REPORT = "staff_attendance_report"
     VIOLATIONS = "violations"
 

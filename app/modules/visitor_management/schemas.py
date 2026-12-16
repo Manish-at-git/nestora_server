@@ -1,6 +1,7 @@
 """Request and response contracts for visitor management."""
 
 from datetime import date, datetime, time
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -58,13 +59,24 @@ class VisitorCheckOutRequest(BaseModel):
 
 class DeliveryRequest(BaseModel):
     unit_id: str
-    delivery_type: str = Field(min_length=1, max_length=30)
-    company_name: str | None = None
-    delivery_person_name: str | None = None
-    mobile: str | None = None
-    status: str = Field(default="Inside Premises", max_length=30)
-    gate: str | None = None
-    package_photo_url: str | None = None
+    delivery_type: Literal["Courier", "Food", "Parcel", "Other"]
+    company_name: str = Field(min_length=1, max_length=150)
+    delivery_person_name: str | None = Field(default=None, max_length=150)
+    mobile: str | None = Field(default=None, pattern=r"^\d{10}$")
+    status: Literal["Inside Premises", "Collected at Gate"] = "Inside Premises"
+    gate: str = Field(default="Main Gate", min_length=1, max_length=50)
+    package_photo_url: str | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def require_gate_photo(self) -> "DeliveryRequest":
+        if self.status == "Collected at Gate" and not self.package_photo_url:
+            raise ValueError("A package photo is required for collection at the gate")
+        return self
+
+
+class DeliveryCheckInRequest(BaseModel):
+    handling_preference: Literal["Inside Premises", "Collected at Gate"] | None = None
+    package_photo_url: str | None = Field(default=None, max_length=255)
 
 
 class MutationResponse(BaseModel):

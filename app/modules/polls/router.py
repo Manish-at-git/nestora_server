@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import AuthContext, get_auth_context, require_csrf
+from app.core.realtime import manager
 from app.core.responses import ApiResponse, success_response
 from app.db.session import get_db_session
 from app.db.unit_of_work import UnitOfWork
@@ -95,4 +96,5 @@ async def list_comments(poll_id: str, context: AuthContext = Depends(get_auth_co
 async def add_comment(poll_id: str, payload: PollCommentRequest, context: AuthContext = Depends(require_csrf), session: AsyncSession = Depends(get_db_session)) -> dict:
     async with UnitOfWork(session):
         comment_id = await PollService(session).add_comment(poll_id, payload, context.account)
+    await manager.broadcast({"type": "comments.changed"})
     return success_response(PollCommentCreateResponse(id=comment_id), PollMessage.COMMENT_ADDED)

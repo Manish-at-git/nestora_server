@@ -182,6 +182,7 @@ async def publish_pending_notifications(session: AsyncSession) -> None:
     deliveries = session.info.pop(_DELIVERIES_KEY, [])
     if not deliveries:
         return
+    from app.core.config import get_settings
     from app.core.realtime import manager
     from app.modules.notifications.push import send_push_notifications
 
@@ -193,7 +194,8 @@ async def publish_pending_notifications(session: AsyncSession) -> None:
                 "notification": jsonable_encoder(notification),
             },
         )
-    await send_push_notifications(session, deliveries)
+    if get_settings().push_notifications_enabled:
+        await send_push_notifications(session, deliveries)
 
 
 async def _existing_account_ids(

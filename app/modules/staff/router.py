@@ -17,6 +17,8 @@ from app.db.unit_of_work import UnitOfWork
 from app.modules.staff.schemas import (
     StaffAttendanceActionRequest,
     StaffAttendanceActionResponse,
+    StaffAttendanceCandidateResponse,
+    StaffAttendanceDetailsRequest,
     StaffAttendanceResponse,
     StaffCreateRequest,
     StaffBlockResponse,
@@ -75,6 +77,22 @@ async def attendance_history(
     session: AsyncSession = Depends(get_db_session),
 ) -> dict:
     return success_response(await StaffService(session).history(context.account))
+
+
+@router.get("/active", response_model=ApiResponse[list[StaffAttendanceResponse]], dependencies=[OPERATORS])
+async def active_staff_inside(
+    context: AuthContext = Depends(get_auth_context),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    return success_response(await StaffService(session).active_inside(context.account))
+
+
+@router.get("/attendance/available", response_model=ApiResponse[list[StaffAttendanceCandidateResponse]], dependencies=[OPERATORS])
+async def available_staff_for_check_in(
+    context: AuthContext = Depends(get_auth_context),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    return success_response(await StaffService(session).available_for_check_in(context.account))
 
 
 @router.get("/reports/monthly", response_model=ApiResponse[StaffMonthlyAttendanceReportResponse], dependencies=[MANAGERS])
@@ -185,6 +203,34 @@ async def scan_staff_pass(
             remarks=payload.remarks,
         )
     return success_response(StaffAttendanceActionResponse(action=action, attendance=attendance))
+
+
+@router.post("/attendance/{staff_id}/check-in", response_model=ApiResponse[StaffAttendanceResponse], dependencies=[OPERATORS])
+async def check_in_staff(
+    staff_id: str,
+    payload: StaffAttendanceDetailsRequest,
+    context: AuthContext = Depends(require_csrf),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    async with UnitOfWork(session):
+        attendance = await StaffService(session).record_attendance(
+            staff_id, "check-in", context.account, gate=payload.gate, remarks=payload.remarks
+        )
+    return success_response(attendance)
+
+
+@router.post("/attendance/{staff_id}/check-out", response_model=ApiResponse[StaffAttendanceResponse], dependencies=[OPERATORS])
+async def check_out_staff(
+    staff_id: str,
+    payload: StaffAttendanceDetailsRequest,
+    context: AuthContext = Depends(require_csrf),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    async with UnitOfWork(session):
+        attendance = await StaffService(session).record_attendance(
+            staff_id, "check-out", context.account, gate=payload.gate, remarks=payload.remarks
+        )
+    return success_response(attendance)
 
 
 @router.post("/attendance/past", response_model=ApiResponse[StaffAttendanceResponse], status_code=status.HTTP_201_CREATED, dependencies=[MANAGERS])

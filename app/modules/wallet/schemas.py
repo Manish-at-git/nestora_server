@@ -11,6 +11,12 @@ class WalletResponse(BaseModel):
     has_pin: bool = False
 
 
+class MaintenanceUpiDetails(BaseModel):
+    amount: Decimal
+    upi_id: str
+    payee_name: str
+
+
 class WalletTransactionResponse(BaseModel):
     id: str
     type: str

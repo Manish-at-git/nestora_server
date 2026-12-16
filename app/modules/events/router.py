@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.constants import RoleCode
 from app.core.dependencies import AuthContext, get_auth_context, require_csrf, require_role
+from app.core.realtime import manager
 from app.core.responses import ApiResponse, success_response
 from app.db.session import get_db_session
 from app.db.unit_of_work import UnitOfWork
@@ -152,4 +153,5 @@ async def list_comments(event_id: str, context: AuthContext = Depends(get_auth_c
 async def add_comment(event_id: str, payload: EventCommentRequest, context: AuthContext = Depends(require_csrf), session: AsyncSession = Depends(get_db_session)) -> dict:
     async with UnitOfWork(session):
         comment_id = await EventService(session).add_comment(event_id, payload, context.account)
+    await manager.broadcast({"type": "comments.changed"})
     return success_response(EventCommentCreateResponse(id=comment_id), EventMessage.COMMENT_ADDED)
