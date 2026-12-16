@@ -4,10 +4,12 @@ from collections import defaultdict
 from collections.abc import Awaitable, Callable, Iterable
 from typing import Any
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 
-from app.core.config import get_settings
-from app.core.security import utc_now
+from app.core.config import Settings, get_settings
+from app.core.dependencies import AuthContext, get_app_settings, get_auth_context
+from app.core.responses import success_response
+from app.core.security import create_ws_token, utc_now, verify_ws_token
 from app.db.session import session_factory
 from app.modules.auth.service import AuthService
 
@@ -71,13 +73,29 @@ manager = WebSocketManager()
 router = APIRouter(tags=["Realtime"])
 
 
+@router.get("/ws/token")
+async def issue_websocket_token(
+    context: AuthContext = Depends(get_auth_context),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, Any]:
+    """Mint a short-lived WebSocket auth token for cross-origin deployments (e.g. Vercel -> Render)."""
+    return success_response({"token": create_ws_token(context.account.id, settings)})
+
+
 async def _authenticate(websocket: WebSocket) -> str:
-    """Resolve the existing HttpOnly session cookie before accepting socket messages."""
+    """Resolve either the HttpOnly session cookie or a short-lived signed WS token."""
     settings = get_settings()
     raw_token = websocket.cookies.get(settings.session_cookie_name)
-    async with session_factory() as session:
-        auth_session = await AuthService(session, settings).get_authenticated_session(raw_token)
-        return auth_session.account.id
+    if raw_token:
+        async with session_factory() as session:
+            auth_session = await AuthService(session, settings).get_authenticated_session(raw_token)
+            return auth_session.account.id
+
+    ws_token = websocket.query_params.get("token")
+    if ws_token:
+        return verify_ws_token(ws_token, settings)
+
+    raise ValueError("Authentication required")
 
 
 @router.websocket("/ws")

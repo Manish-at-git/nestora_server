@@ -64,3 +64,35 @@ def clear_auth_cookies(response: Response, settings: Settings) -> None:
     kwargs = {"domain": settings.session_cookie_domain, "path": "/"}
     response.delete_cookie(key=settings.session_cookie_name, **kwargs)
     response.delete_cookie(key=settings.csrf_cookie_name, **kwargs)
+
+
+WS_TOKEN_TTL_SECONDS = 60
+
+
+def _ws_signing_key(settings: Settings) -> bytes:
+    """Derive a server-only HMAC key for short-lived cross-origin WebSocket tickets."""
+    secret = settings.encryption_key or settings.mysql_password
+    return hashlib.sha256(f"nestora-ws-token:{secret}".encode("utf-8")).digest()
+
+
+def create_ws_token(account_id: str, settings: Settings, ttl_seconds: int = WS_TOKEN_TTL_SECONDS) -> str:
+    """Issue a short-lived signed token so cross-origin WebSockets can authenticate without third-party cookies."""
+    expires_at = int(utc_now().timestamp()) + ttl_seconds
+    payload = f"{account_id}.{expires_at}"
+    signature = hmac.new(_ws_signing_key(settings), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload}.{signature}"
+
+
+def verify_ws_token(token: str, settings: Settings) -> str:
+    """Validate a signed WebSocket ticket and return the authenticated account ID."""
+    parts = token.rsplit(".", 2)
+    if len(parts) != 3:
+        raise ValueError("Malformed WebSocket token")
+    account_id, expires_at_str, signature = parts
+    payload = f"{account_id}.{expires_at_str}"
+    expected = hmac.new(_ws_signing_key(settings), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(signature, expected):
+        raise ValueError("Invalid WebSocket token signature")
+    if int(expires_at_str) < int(utc_now().timestamp()):
+        raise ValueError("Expired WebSocket token")
+    return account_id
